@@ -15,6 +15,8 @@ from orders import (
     find_order_by_id,
     load_orders,
     save_orders,
+    cancel_order,
+    validate_order_cancellation,
 )
 from products import (
     display_products,
@@ -36,6 +38,7 @@ def show_menu():
     print("3. Utwórz zamówienie")
     print("4. Zmień status zamówienia")
     print("5. Raport zamówień")
+    print("6. Anuluj zamówienie")
     print("0. Zakończ")
     print("-" * 44)
 
@@ -221,6 +224,56 @@ def handle_order_report():
     print()
 
 
+def handle_order_cancellation():
+    """Obsługuje dedykowany proces anulowania zamówienia."""
+    show_section("ANULOWANIE ZAMÓWIENIA")
+    order_id = input("Podaj ID zamówienia: ").strip()
+
+    if not is_valid_identifier(order_id, "ORD"):
+        print("ID zamówienia powinno mieć format ORD-0001.\n")
+        return
+
+    orders = load_orders()
+    order = find_order_by_id(orders, order_id)
+
+    if order is None:
+        print("Nie znaleziono zamówienia.\n")
+        return
+
+    print(f'Aktualny status: {order["status"]}')
+
+    try:
+        validate_order_cancellation(order)
+    except ValueError as error:
+        print(f"Anulowanie niemożliwe: {error}\n")
+        return
+
+    try:
+        confirmation = input(
+            f'Czy anulować zamówienie {order["id"]}? (T/N): '
+        ).strip().upper()
+    except (EOFError, KeyboardInterrupt):
+        print("\nPrzerwano anulowanie.\n")
+        return
+
+    try:
+        cancelled = cancel_order(
+            order, confirmation in ("T", "TAK")
+        )
+    except ValueError as error:
+        print(f"Anulowanie niemożliwe: {error}\n")
+        return
+
+    if not cancelled:
+        print("Przerwano anulowanie. Dane bez zmian.\n")
+        return
+
+    save_orders(orders)
+    print(
+        f'Zamówienie {order["id"]} zostało anulowane (CANCELLED).\n'
+    )
+
+
 def main():
     actions = {
         "1": handle_order_list,
@@ -228,6 +281,7 @@ def main():
         "3": handle_order_creation,
         "4": handle_status_change,
         "5": handle_order_report,
+        "6": handle_order_cancellation,
     }
 
     while True:

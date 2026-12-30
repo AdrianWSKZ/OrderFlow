@@ -1,5 +1,7 @@
 """Podstawowe operacje na zamówieniach."""
 
+from datetime import datetime, timedelta 
+
 from customers import get_customer_name
 from products import format_price
 from storage import load_json, save_json
@@ -213,3 +215,47 @@ def format_order_report(report):
 def display_order_report(orders):
     """Wyświetla podstawowy raport zamówień."""
     print(format_order_report(build_order_report(orders)))
+
+
+def validate_order_cancellation(order, now=None):
+    """Sprawdza, czy zamówienie może zostać anulowane."""
+    status = order.get("status")
+
+    if status == "NEW":
+        return
+
+    if status not in ("PAID", "PROCESSING"):
+        raise ValueError(
+            f"Nie można anulować zamówienia w statusie {status}."
+        )
+
+    limit_minutes = 30 if status == "PAID" else 15
+    current_time = get_current_datetime() if now is None else now
+
+    try:
+        created_at = datetime.fromisoformat(order["created_at"])
+        elapsed = current_time - created_at
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(
+            "Nie można zweryfikować daty utworzenia zamówienia."
+        ) from error
+
+    if elapsed < timedelta(0):
+        raise ValueError(
+            "Data utworzenia zamówienia nie może być przyszła."
+        )
+
+    if elapsed > timedelta(minutes=limit_minutes):
+        raise ValueError(
+            f"Przekroczono limit anulowania: {limit_minutes} minut."
+        )
+
+
+def cancel_order(order, confirmed, now=None):
+    """Anuluje zamówienie po potwierdzeniu i walidacji."""
+    if confirmed is not True:
+        return False
+
+    validate_order_cancellation(order, now)
+    order["status"] = "CANCELLED"
+    return True

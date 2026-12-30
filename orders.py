@@ -1,6 +1,6 @@
 """Podstawowe operacje na zamówieniach."""
 
-from datetime import datetime, timedelta 
+from datetime import datetime, timedelta
 
 from customers import get_customer_name
 from products import format_price

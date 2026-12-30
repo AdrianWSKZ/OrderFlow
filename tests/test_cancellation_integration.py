@@ -118,5 +118,114 @@ def test_save_failure_does_not_report_success(
 
     assert "Błąd danych" in output
     assert "zostało anulowane" not in output
+    assert "Wymagany ręczny zwrot środków" not in output
     assert path.read_bytes() == original_bytes
     assert load_orders() == records
+
+
+@pytest.mark.parametrize(
+    "payment_method,refund_required",
+    [
+        ("CARD", True),
+        ("TRANSFER", True),
+        ("CASH_ON_DELIVERY", False),
+        ("UNKNOWN", False),
+        ("", False),
+    ],
+)
+def test_payment_message_after_cancellation(
+    isolated_orders,
+    monkeypatch,
+    capsys,
+    payment_method,
+    refund_required,
+):
+    records, path = isolated_orders
+    records[0]["payment_method"] = payment_method
+    save_orders(records)
+
+    prepare_input(monkeypatch, "ORD-0001", "T")
+    app.handle_order_cancellation()
+
+    output = capsys.readouterr().out
+    saved = load_orders()
+
+    assert saved[0]["status"] == "CANCELLED"
+    assert "zostało anulowane" in output
+
+    refund_message = "Wymagany ręczny zwrot środków"
+
+    if refund_required:
+        assert refund_message in output
+    else:
+        assert refund_message not in output
+
+
+@pytest.mark.parametrize("confirmation", ["", "XYZ"])
+def test_invalid_confirmation_stops_cancellation(
+    isolated_orders,
+    monkeypatch,
+    capsys,
+    confirmation,
+):
+    records, path = isolated_orders
+    original_bytes = path.read_bytes()
+
+    prepare_input(monkeypatch, "ORD-0001", confirmation)
+
+    app.handle_order_cancellation()
+
+    output = capsys.readouterr().out
+
+    assert "Przerwano anulowanie" in output
+    assert "Wymagany ręczny zwrot środków" not in output
+    assert path.read_bytes() == original_bytes
+    assert load_orders() == records
+
+
+@pytest.mark.parametrize("elapsed_seconds", [1799, 1800])
+def test_paid_delayed_confirmation(
+    isolated_orders,
+    monkeypatch,
+    capsys,
+    elapsed_seconds,
+):
+    from datetime import datetime, timedelta
+    import orders
+
+    records, path = isolated_orders
+
+    created = datetime(2026, 1, 1, 12, 0, 0)
+    verification = created + timedelta(seconds=elapsed_seconds)
+    confirmation = created + timedelta(seconds=1801)
+
+    records[0]["status"] = "PAID"
+    records[0]["created_at"] = created.isoformat()
+    save_orders(records)
+
+    clock = {"now": verification}
+
+    monkeypatch.setattr(
+        app, "get_current_datetime", lambda: clock["now"]
+    )
+    monkeypatch.setattr(
+        orders, "get_current_datetime", lambda: clock["now"]
+    )
+
+    def simulated_input(prompt=""):
+        if "Podaj ID" in prompt:
+            return "ORD-0001"
+
+        clock["now"] = confirmation
+        return "T"
+
+    monkeypatch.setattr("builtins.input", simulated_input)
+
+    app.handle_order_cancellation()
+
+    output = capsys.readouterr().out
+    saved = load_orders()
+
+    assert saved[0]["status"] == "CANCELLED"
+    assert "zostało anulowane" in output
+    assert "Wymagany ręczny zwrot środków" in output

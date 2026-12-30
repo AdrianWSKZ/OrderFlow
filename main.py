@@ -1,5 +1,5 @@
 """Punkt wejścia do aplikacji OrderFlow."""
-
+from time_utils import get_current_datetime
 from customers import find_customer_by_id, get_customer_name, load_customers
 from orders import (
     DELIVERY_METHODS,
@@ -242,8 +242,10 @@ def handle_order_cancellation():
 
     print(f'Aktualny status: {order["status"]}')
 
+    verification_time = get_current_datetime()
+
     try:
-        validate_order_cancellation(order)
+        validate_order_cancellation(order, verification_time)
     except ValueError as error:
         print(f"Anulowanie niemożliwe: {error}\n")
         return
@@ -258,7 +260,9 @@ def handle_order_cancellation():
 
     try:
         cancelled = cancel_order(
-            order, confirmation in ("T", "TAK")
+            order,
+            confirmation in ("T", "TAK"),
+            now=verification_time if order["status"] == "PAID" else None,
         )
     except ValueError as error:
         print(f"Anulowanie niemożliwe: {error}\n")
@@ -269,9 +273,15 @@ def handle_order_cancellation():
         return
 
     save_orders(orders)
+
     print(
-        f'Zamówienie {order["id"]} zostało anulowane (CANCELLED).\n'
+        f'Zamówienie {order["id"]} zostało anulowane (CANCELLED).'
     )
+
+    if order.get("payment_method") in ("CARD", "TRANSFER"):
+        print("Wymagany ręczny zwrot środków")
+
+    print()
 
 
 def main():
